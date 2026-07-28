@@ -1,0 +1,315 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ================= ENUMS =================
+
+enum Role {
+  SUPER_ADMIN
+  COLLEGE_ADMIN
+  STUDENT
+}
+
+enum ApplicationStatus {
+  DRAFT
+  SUBMITTED
+  UNDER_REVIEW
+  NEEDS_CORRECTION
+  APPROVED
+  REJECTED
+  COMPLETED
+}
+
+enum DocumentType {
+  PHOTO
+  SIGNATURE
+  DOB_PROOF
+  ANTI_RAGGING_DECLARATION
+  DOMICILE_DOCUMENT
+  FINAL_MARKSHEET
+}
+
+enum DocumentStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+  CORRECTION_REQUIRED
+}
+
+enum AuditModule {
+  AUTH
+  USER
+  STUDENT
+  APPLICATION
+  DOCUMENT
+  COLLEGE
+  PHASE
+  SETTINGS
+  SYSTEM
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+
+  LOGIN
+  LOGOUT
+  LOGIN_FAILED
+
+  REGISTER
+
+  SAVE_DRAFT
+  SUBMIT
+
+  APPROVE
+  REJECT
+  VERIFY
+
+  REQUEST_CORRECTION
+
+  UPLOAD
+  REUPLOAD
+  DOWNLOAD
+
+  ENABLE
+  DISABLE
+}
+
+// ================= USER =================
+
+model User {
+  id       String @id @default(uuid())
+  name     String
+  email    String @unique
+  password String
+  role     Role
+
+  collegeId String?
+  college   College? @relation(fields: [collegeId], references: [id])
+
+  isActive Boolean @default(true)
+
+  // 🔐 Control flags
+  canChangePassword Boolean @default(true)
+
+  // 🧾 Audit tracking
+  createdBy     String?
+  createdByUser User?   @relation("UserCreator", fields: [createdBy], references: [id])
+  createdUsers  User[]  @relation("UserCreator")
+
+  // 🎓 Link if user is a student
+  student Student?
+
+  reviewedApplications Application[] @relation("ApplicationReviewer")
+  activityLogs         ActivityLog[]
+  auditLogs            AuditLog[]
+
+  createdAt DateTime @default(now())
+
+  @@index([collegeId])
+}
+
+// ================= COLLEGE =================
+
+model College {
+  id       String @id @default(uuid())
+  name     String
+  email    String @unique
+  mobile   String
+  location String
+
+  isActive Boolean @default(true)
+
+  users User[]
+
+  students Student[]
+
+  auditLogs AuditLog[]
+
+  phaseSetting PhaseSetting?
+
+  createdAt DateTime @default(now())
+
+  @@index([isActive])
+}
+
+model PhaseSetting {
+  id String @id @default(uuid())
+
+  collegeId String  @unique
+  college   College @relation(fields: [collegeId], references: [id])
+
+  phase1Enabled Boolean @default(false)
+  phase2Enabled Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ================= STUDENT =================
+
+model Student {
+  id           String @id @default(uuid())
+  fullName     String
+  guardianName String
+  mobile       String
+
+  course String
+  year   Int
+
+  isActive Boolean @default(true)
+
+  collegeId String
+  college   College @relation(fields: [collegeId], references: [id])
+
+  userId String? @unique
+  user   User?   @relation(fields: [userId], references: [id])
+
+  applications Application[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([collegeId, course, year])
+}
+
+// ================= APPLICATION =================
+
+model Application {
+  id String @id @default(uuid())
+
+  studentId String  @unique
+  student   Student @relation(fields: [studentId], references: [id])
+
+  status ApplicationStatus
+
+  phase Int @default(1)
+
+  formData Json?
+
+  reviewedBy String?
+  reviewer   User?   @relation("ApplicationReviewer", fields: [reviewedBy], references: [id])
+  remarks    String?
+
+  submittedAt DateTime?
+
+  isActive Boolean @default(true)
+
+  documents Document[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+  @@index([phase])
+}
+
+// ================= DOCUMENT =================
+
+model Document {
+  id String @id @default(uuid())
+
+  applicationId String
+  application   Application @relation(fields: [applicationId], references: [id])
+
+  type DocumentType
+
+  url String
+
+  fileName String?
+  mimeType String?
+  fileSize Int?
+
+  status DocumentStatus @default(PENDING)
+
+  // Reason if rejected
+  remark String?
+
+  // Review Information
+  reviewedBy String?
+  reviewedAt DateTime?
+
+  uploadedAt DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([applicationId, type])
+  @@index([applicationId, status])
+}
+
+// ================= ACTIVITY LOG =================
+
+model ActivityLog {
+  id String @id @default(uuid())
+
+  action String
+
+  description String?
+
+  userId String?
+  user   User?   @relation(fields: [userId], references: [id])
+
+  entity   String // e.g. "APPLICATION", "COLLEGE", "USER"
+  entityId String?
+
+  meta Json?
+
+  createdAt DateTime @default(now())
+
+  @@index([entity, entityId])
+}
+
+model AuditLog {
+  id String @id @default(uuid())
+
+  action AuditAction
+
+  module AuditModule
+
+  entity String
+
+  entityId String
+
+  userId String?
+  user   User?   @relation(fields: [userId], references: [id])
+
+  role Role?
+
+  collegeId String?
+  college   College? @relation(fields: [collegeId], references: [id])
+
+  oldData Json?
+
+  newData Json?
+
+  description String?
+
+  success Boolean @default(true)
+
+  ipAddress String?
+
+  userAgent String?
+
+  requestMethod String?
+
+  requestPath String?
+
+  createdAt DateTime @default(now())
+
+  @@index([entity, entityId])
+  @@index([userId])
+  @@index([collegeId])
+  @@index([module])
+  @@index([createdAt])
+}
